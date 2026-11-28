@@ -1,0 +1,84 @@
+image:
+  repository: ghcr.io/jwklijnsma/vulnboard
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# demo: true runs with synthetic data (90 fake apps), no cluster access or Trivy needed
+demo: false
+
+discovery:
+  namespaces: []                       # empty = all namespaces
+  excludeNamespaces: ["kube-.*", "openshift-.*", "default"]
+  appLabel: app.kubernetes.io/name     # falls back to app / owner name
+  teamLabel: app.kubernetes.io/part-of # ownership column / metric label
+
+scan:
+  interval: 21600        # seconds between cycles (6h)
+  rescanAfter: 43200     # rescan an unchanged digest after 12h (picks up new CVEs from the DB)
+  concurrency: 4
+  ignoreUnfixed: false
+  severities: [CRITICAL, HIGH, MEDIUM, LOW]
+  # Use a central Trivy server (e.g. the trivy-operator / trivy helm chart in server mode)
+  # so the vulnerability DB is downloaded once. Leave empty for standalone mode.
+  trivyServer: ""
+  extraArgs: []          # e.g. ["--db-repository", "registry.local/aquasec/trivy-db:2"] for air-gapped
+  # Name of a secret with key .dockerconfigjson used to pull private images for scanning
+  registryAuthSecret: ""
+
+# Override base image detection: first regex match on the image ref wins
+baseOverrides: []
+#  - match: "registry.example.local/java/.*"
+#    base: "ubi9/openjdk-17-runtime"
+
+sla:
+  CRITICAL: 7
+  HIGH: 30
+  MEDIUM: 90
+  LOW: 180
+
+persistence:
+  enabled: true
+  size: 2Gi              # sqlite history + trivy DB cache (~1 GB in standalone mode)
+  storageClass: ""
+
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {memory: 2Gi}
+
+podSecurityContext: {}   # leave empty on OpenShift; SCC assigns the UID
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities: {drop: [ALL]}
+  seccompProfile: {type: RuntimeDefault}
+
+service:
+  port: 8080
+
+route:                   # OpenShift
+  enabled: false
+  host: ""
+ingress:
+  enabled: false
+  className: ""
+  host: vulnboard.example.local
+  tls: []
+  annotations: {}
+
+serviceMonitor:
+  enabled: true
+  interval: 5m
+  labels: {}
+prometheusRule:
+  enabled: true
+  labels: {}
+  widespreadCriticalApps: 5
+grafanaDashboard:
+  enabled: true
+  labels: {grafana_dashboard: "1"}   # picked up by the Grafana sidecar
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

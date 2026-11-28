@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vulnboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e3e3e0; --grid: #ececea;
+  --text-primary: #191919; --text-secondary: #666666; --accent: #257de0;
+  --sev-critical: #dc3c3d; --sev-high: #f18a59; --sev-medium: #fbb315; --sev-low: #a3a3a3;
+  --good: #0aac23; --row-hover: #f3f6fb;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
+    --sev-low: #6b6b6b; --row-hover: #20242b;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced;
+  --sev-low: #6b6b6b; --row-hover: #20242b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--surface-0);
+  color: var(--text-primary); min-height: 100vh; padding: 20px 24px 48px; }
+header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+header .meta { color: var(--text-secondary); font-size: 13px; }
+header .spacer { flex: 1; }
+button, input, select { font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; }
+button { cursor: pointer; } button:hover { border-color: var(--accent); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
+.tile { padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.tile .value { font-size: 28px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.card { padding: 16px 18px; margin-bottom: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 4px; }
+.card .hint { color: var(--text-secondary); font-size: 12.5px; margin: 0 0 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
+th.num, td.num { text-align: right; }
+tbody tr:hover { background: var(--row-hover); }
+tbody tr.click { cursor: pointer; }
+td.wrap { white-space: normal; }
+.scroll { max-height: 520px; overflow: auto; }
+.zero { color: var(--text-secondary); opacity: .55; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.bar { display: flex; gap: 2px; height: 14px; min-width: 160px; }
+.bar div { height: 100%; }
+.bar div:first-child { border-radius: 4px 0 0 4px; } .bar div:last-child { border-radius: 0 4px 4px 0; }
+.bar div:only-child { border-radius: 4px; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
+  display: none; z-index: 10; min-width: 140px; }
+.tip b { display: block; margin-bottom: 4px; }
+.tip .row { display: flex; justify-content: space-between; gap: 12px; }
+.filters { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.warn { color: var(--sev-critical); font-weight: 600; }
+.ok { color: var(--good); font-weight: 600; }
+dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); color: var(--text-primary);
+  width: min(1000px, 94vw); max-height: 84vh; padding: 18px 20px; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.errors { color: var(--sev-critical); font-size: 12.5px; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>vulnboard</h1>
+    <span class="meta" id="meta">loading…</span>
+    <span class="spacer"></span>
+    <button id="rescan" title="Start a scan cycle now">Rescan</button>
+    <button id="theme" title="Toggle light/dark">Theme</button>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Open findings over time</h2>
+      <p class="hint">Findings = app × CVE × package, last 90 days.</p>
+      <div class="legend" id="trendLegend"></div>
+      <div id="trend"></div>
+    </section>
+    <section class="card">
+      <h2>Remediation (last 30 days)</h2>
+      <p class="hint">MTTR counts from when a fix became available to when the finding disappeared. SLA applies to fixable findings only.</p>
+      <table id="remed"></table>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Base images</h2>
+    <p class="hint">Distinct CVEs in the OS layer of each base image. <b>Upgrade impact</b> = weighted fixable base CVEs × apps using it, so bumping the top row clears the most risk.</p>
+    <div class="legend" id="sevLegend"></div>
+    <div class="scroll"><table id="bases"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Apps</h2>
+    <p class="hint">Counts are split into <b>base</b> (OS packages, fixed by bumping the base image) and <b>app</b> (language dependencies, fixed by the app team). Click a row for details.</p>
+    <div class="filters">
+      <input id="q" placeholder="Filter app / namespace / base image…" size="34">
+      <select id="team"><option value="">All teams</option></select>
+      <select id="only"><option value="">All apps</option><option value="sla">With SLA breaches</option>
+        <option value="crit">With critical</option><option value="err">Scan errors</option></select>
+    </div>
+    <div class="scroll"><table id="apps"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Most widespread CVEs</h2>
+    <p class="hint">Sorted by severity, then by number of affected apps.</p>
+    <div class="scroll"><table id="cves"></table></div>
+  </section>
+  <div class="errors" id="errors"></div>
+
+  <dialog id="detail"><div id="detailBody"></div><p><button onclick="this.closest('dialog').close()">Close</button></p></dialog>
+  <div class="tip" id="tip"></div>
+</div>
+
+<script>
+const SEV = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+const SEVC = {CRITICAL: "var(--sev-critical)", HIGH: "var(--sev-high)", MEDIUM: "var(--sev-medium)", LOW: "var(--sev-low)"};
+const SEVL = {CRITICAL: "Critical", HIGH: "High", MEDIUM: "Medium", LOW: "Low"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n = v => v ? v.toLocaleString() : `<span class="zero">0</span>`;
+const sum = o => SEV.reduce((a, s) => a + (o[s] || 0), 0);
+let S = null, appSort = {k: "risk", d: -1};
+
+const tip = $("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8), y = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + "px"; tip.style.top = y + "px"; }
+function hideTip() { tip.style.display = "none"; }
+function sevBadge(s) { return `<span class="badge"><span class="dot" style="background:${SEVC[s]}"></span>${SEVL[s] || s}</span>`; }
+function ago(ts) { const m = Math.round((Date.now()/1000 - ts) / 60); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m/60)} h ago` : `${Math.round(m/1440)} d ago`; }
+
+$("sevLegend").innerHTML = SEV.map(s => `<span><span class="dot" style="background:${SEVC[s]}"></span>${SEVL[s]}</span>`).join("");
+$("trendLegend").innerHTML = $("sevLegend").innerHTML;
+
+function tiles(t) {
+  const crit = t.fixable.CRITICAL, high = t.fixable.HIGH, sla = sum(t.sla_breaches);
+  const mttr = t.mttr_days_30d.CRITICAL;
+  const items = [
+    ["Apps", t.apps, `${t.images} images`],
+    ["Base images", t.base_images, `${t.unique_cves.toLocaleString()} distinct CVEs`],
+    [sevBadge("CRITICAL") + " fixable", crit, `${t.open.CRITICAL} open in total`],
+    [sevBadge("HIGH") + " fixable", high, `${t.open.HIGH} open in total`],
+    ["SLA breaches", sla, `<span class="${sla ? "warn" : "ok"}">${sla ? "▲ " + t.sla_breaches.CRITICAL + " critical, " + t.sla_breaches.HIGH + " high" : "✓ none"}</span>`],
+    ["MTTR critical", mttr == null ? "–" : mttr + " d", `SLA ${S.sla_days.CRITICAL} d · ${t.resolved_30d.CRITICAL} fixed in 30 d`],
+  ];
+  $("tiles").innerHTML = items.map(([l, v, s]) => `<div class="tile"><div class="label">${l}</div><div class="value">${typeof v === "number" ? v.toLocaleString() : v}</div><div class="sub">${s}</div></div>`).join("");
+}
+
+function trend(points) {
+  const el = $("trend");
+  if (!points.length) { el.innerHTML = `<p class="hint">No history yet.</p>`; return; }
+  const W = Math.max(el.clientWidth, 320), H = 230, L = 44, R = 96, T = 10, B = 26;
+  const xs = points.map(p => p.ts), x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1;
+  const ymax = Math.max(1, ...points.flatMap(p => SEV.map(s => p[s] || 0)));
+  const nice = Math.pow(10, Math.floor(Math.log10(ymax))), top = Math.ceil(ymax / nice) * nice;
+  const X = t => L + (x1 === x0 ? 0 : (t - x0) / (x1 - x0)) * (W - L - R), Y = v => T + (1 - v / top) * (H - T - B);
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const v = top * i / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  for (let i = 0; i <= 3; i++) { const t = x0 + (x1 - x0) * i / 3; g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${new Date(t * 1000).toLocaleDateString(undefined, {month: "short", day: "numeric"})}</text>`; }
+  const last = points[points.length - 1];
+  let labels = SEV.map(s => ({s, y: Y(last[s] || 0)})).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 13) labels[i].y = labels[i - 1].y + 13;
+  const lines = SEV.slice().reverse().map(s => `<polyline fill="none" stroke="${SEVC[s]}" stroke-width="2" stroke-linejoin="round" points="${points.map(p => X(p.ts) + "," + Y(p[s] || 0)).join(" ")}"/>`).join("");
+  const lab = labels.map(l => `<text x="${W - R + 6}" y="${l.y + 4}" style="fill:var(--text-primary)">${SEVL[l.s]} ${last[l.s] || 0}</text>`).join("");
+  el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Open findings by severity over time">${g}${lines}${lab}<line id="xh" y1="${T}" y2="${H - B}" stroke="var(--text-secondary)" stroke-dasharray="3 3" visibility="hidden"/><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="hit"/></svg>`;
+  const svg = el.querySelector("svg"), xh = svg.querySelector("#xh");
+  svg.querySelector("#hit").addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), mx = e.clientX - r.left;
+    let best = points[0]; for (const p of points) if (Math.abs(X(p.ts) - mx) < Math.abs(X(best.ts) - mx)) best = p;
+    xh.setAttribute("x1", X(best.ts)); xh.setAttribute("x2", X(best.ts)); xh.setAttribute("visibility", "visible");
+    showTip(e, `<b>${new Date(best.ts * 1000).toLocaleString()}</b>` + SEV.map(s => `<div class="row"><span>${sevBadge(s)}</span><span>${(best[s] || 0).toLocaleString()} <span class="zero">(${(best[s + "_fixable"] || 0)} fixable)</span></span></div>`).join(""));
+  });
+  svg.querySelector("#hit").addEventListener("mouseleave", () => { xh.setAttribute("visibility", "hidden"); hideTip(); });
+}
+
+function remed(t) {
+  $("remed").innerHTML = `<thead><tr><th>Severity</th><th class="num">SLA</th><th class="num">Breaches</th><th class="num">Fixed 30 d</th><th class="num">MTTR</th><th class="num">vs SLA</th></tr></thead><tbody>` +
+    SEV.map(s => { const m = t.mttr_days_30d[s], sla = S.sla_days[s]; const ok = m == null ? "" : m <= sla ? `<span class="ok">✓ within</span>` : `<span class="warn">▲ over</span>`;
+      return `<tr><td>${sevBadge(s)}</td><td class="num">${sla} d</td><td class="num">${t.sla_breaches[s] ? `<span class="warn">${t.sla_breaches[s]}</span>` : n(0)}</td><td class="num">${n(t.resolved_30d[s])}</td><td class="num">${m == null ? "–" : m + " d"}</td><td class="num">${ok}</td></tr>`; }).join("") + `</tbody>`;
+}
+
+function stackBar(counts, max, label) {
+  const total = sum(counts); if (!total) return `<span class="zero">none</span>`;
+  const w = Math.max(6, 220 * total / max);
+  return `<div class="bar" style="width:${w}px" data-tip="${esc(label)}" data-c='${JSON.stringify(counts)}'>` +
+    SEV.filter(s => counts[s]).map(s => `<div style="flex:${counts[s]};background:${SEVC[s]}"></div>`).join("") + `</div>`;
+}
+
+function bases(list) {
+  const max = Math.max(1, ...list.map(b => sum(b.unique_cves)));
+  $("bases").innerHTML = `<thead><tr><th>Base image</th><th class="num">Apps</th><th>Distinct base CVEs</th><th class="num">Crit</th><th class="num">High</th><th class="num">Fixable C+H</th><th class="num">Upgrade impact</th></tr></thead><tbody>` +
+    list.map(b => `<tr class="click" data-base="${esc(b.name)}"><td class="mono">${esc(b.name)}</td><td class="num">${b.app_count}</td><td>${stackBar(b.unique_cves, max, b.name)}</td><td class="num">${n(b.unique_cves.CRITICAL)}</td><td class="num">${n(b.unique_cves.HIGH)}</td><td class="num">${n(b.fixable_cves.CRITICAL + b.fixable_cves.HIGH)}</td><td class="num"><b>${b.impact.toLocaleString()}</b></td></tr>`).join("") + `</tbody>`;
+  $("bases").querySelectorAll("tr[data-base]").forEach(tr => tr.onclick = () => { $("q").value = tr.dataset.base; renderApps(); $("apps").scrollIntoView({behavior: "smooth", block: "center"}); });
+}
+
+function bindBarTips(root) {
+  root.querySelectorAll(".bar").forEach(b => {
+    b.onmousemove = e => { const c = JSON.parse(b.dataset.c); showTip(e, `<b>${esc(b.dataset.tip)}</b>` + SEV.map(s => `<div class="row"><span>${sevBadge(s)}</span><span>${c[s] || 0}</span></div>`).join("")); };
+    b.onmouseleave = hideTip;
+  });
+}
+
+const APPCOLS = [
+  ["app", "App"], ["namespace", "Namespace"], ["team", "Team"], ["base_images", "Base image"],
+  ["bar", "Open (base + app)"], ["c", "Crit", 1], ["h", "High", 1], ["fix", "Fixable", 1], ["sla", "SLA ▲", 1],
+  ["age", "Oldest fixable crit/high", 1], ["risk", "Risk", 1]];
+function appVal(a, k) {
+  const tot = s => a.base[s] + a.app_layer[s];
+  return {c: tot("CRITICAL"), h: tot("HIGH"), fix: sum(a.fixable), sla: sum(a.sla_breaches), bar: SEV.reduce((x, s) => x + tot(s), 0),
+    age: Math.max(a.oldest_fixable_days.CRITICAL, a.oldest_fixable_days.HIGH), base_images: a.base_images.join(", ")}[k] ?? a[k];
+}
+function renderApps() {
+  const q = $("q").value.toLowerCase(), team = $("team").value, only = $("only").value;
+  let list = S.apps.filter(a => (!q || (a.key + " " + a.base_images.join(" ") + " " + a.team).toLowerCase().includes(q)) && (!team || a.team === team) &&
+    (!only || (only === "sla" && sum(a.sla_breaches)) || (only === "crit" && a.base.CRITICAL + a.app_layer.CRITICAL) || (only === "err" && a.scan_error)));
+  list.sort((x, y) => { const a = appVal(x, appSort.k), b = appVal(y, appSort.k); return (a > b ? 1 : a < b ? -1 : 0) * appSort.d; });
+  const max = Math.max(1, ...S.apps.map(a => appVal(a, "bar")));
+  $("apps").innerHTML = `<thead><tr>${APPCOLS.map(([k, l, num]) => `<th data-k="${k}" class="${num ? "num" : ""}">${l}${appSort.k === k ? (appSort.d > 0 ? " ↑" : " ↓") : ""}</th>`).join("")}</tr></thead><tbody>` +
+    list.map(a => { const tot = {}; SEV.forEach(s => tot[s] = a.base[s] + a.app_layer[s]); const age = appVal(a, "age"), sla = appVal(a, "sla");
+      return `<tr class="click" data-key="${esc(a.key)}"><td><b>${esc(a.app)}</b>${a.scan_error ? ` <span class="warn" title="scan error">⚠</span>` : ""}</td><td>${esc(a.namespace)}</td><td>${esc(a.team) || `<span class="zero">–</span>`}</td><td class="mono">${esc(a.base_images.join(", "))}</td>` +
+        `<td>${stackBar(tot, max, `${a.app} · base ${sum(a.base)} / app ${sum(a.app_layer)}`)}</td><td class="num">${n(tot.CRITICAL)}</td><td class="num">${n(tot.HIGH)}</td><td class="num">${n(appVal(a, "fix"))}</td>` +
+        `<td class="num">${sla ? `<span class="warn">${sla}</span>` : n(0)}</td><td class="num">${age ? age + " d" : `<span class="zero">–</span>`}</td><td class="num"><b>${a.risk}</b></td></tr>`; }).join("") + `</tbody>`;
+  $("apps").querySelectorAll("th").forEach(th => th.onclick = () => { const k = th.dataset.k; appSort = {k, d: appSort.k === k ? -appSort.d : -1}; renderApps(); });
+  $("apps").querySelectorAll("tr[data-key]").forEach(tr => tr.onclick = () => openApp(tr.dataset.key));
+  bindBarTips($("apps"));
+}
+
+async function openApp(key) {
+  const d = await (await fetch(`api/apps/${key}`)).json(), a = S.apps.find(x => x.key === key), now = Date.now() / 1000;
+  $("detailBody").innerHTML = `<h2>${esc(a.app)} <span class="zero">${esc(a.namespace)}</span></h2><p class="mono">${a.images.map(esc).join("<br>")}</p><p>Base: <span class="mono">${esc(a.base_images.join(", ")) || "–"}</span></p>` +
+    `<div class="scroll"><table><thead><tr><th>Severity</th><th>CVE</th><th>Package</th><th>Layer</th><th>Fixed in</th><th class="num">Age</th><th class="num">SLA</th></tr></thead><tbody>` +
+    d.findings.map(f => { const age = (now - (f.fix_since || f.first_seen)) / 86400, sla = S.sla_days[f.severity], over = f.fixed && age > sla;
+      return `<tr><td>${sevBadge(f.severity)}</td><td><a href="https://avd.aquasec.com/nvd/${esc(f.cve.toLowerCase())}" target="_blank" rel="noopener">${esc(f.cve)}</a></td><td class="mono">${esc(f.pkg)}</td><td>${f.layer}</td><td class="mono">${esc(f.fixed) || `<span class="zero">no fix</span>`}</td><td class="num">${age.toFixed(0)} d</td><td class="num">${!f.fixed ? "–" : over ? `<span class="warn">▲ ${(age - sla).toFixed(0)} d over</span>` : `<span class="ok">✓</span>`}</td></tr>`; }).join("") + `</tbody></table></div>`;
+  $("detail").showModal();
+}
+
+function cves(list) {
+  $("cves").innerHTML = `<thead><tr><th>CVE</th><th>Severity</th><th class="num">Apps</th><th>Layer</th><th>Package(s)</th><th>Fix</th><th class="num">First seen</th></tr></thead><tbody>` +
+    list.map(c => `<tr><td><a href="https://avd.aquasec.com/nvd/${esc(c.cve.toLowerCase())}" target="_blank" rel="noopener">${esc(c.cve)}</a></td><td>${sevBadge(c.severity)}</td><td class="num"><b>${c.app_count}</b></td><td>${c.layer}</td><td class="mono wrap">${esc(c.pkgs.join(", "))}</td><td class="mono">${esc(c.fixed) || `<span class="zero">no fix</span>`}</td><td class="num">${c.age_days} d ago</td></tr>`).join("") + `</tbody>`;
+}
+
+async function load() {
+  try {
+    S = await (await fetch("api/summary")).json();
+  } catch (e) { $("meta").textContent = "API unreachable"; return; }
+  if (!S.ready) { $("meta").textContent = "first scan in progress…"; setTimeout(load, 10000); return; }
+  $("meta").textContent = `last scan ${ago(S.scan.last_run)} · ${S.scan.images} images · ${S.scan.duration_seconds}s${S.scan.running ? " · scanning…" : ""}`;
+  const teams = [...new Set(S.apps.map(a => a.team).filter(Boolean))].sort();
+  $("team").innerHTML = `<option value="">All teams</option>` + teams.map(t => `<option>${esc(t)}</option>`).join("");
+  tiles(S.totals); trend(S.trend); remed(S.totals); bases(S.base_images); bindBarTips($("bases")); renderApps(); cves(S.top_cves);
+  $("errors").innerHTML = S.scan.errors.length ? `<b>Scan errors (${S.scan.errors.length}):</b><br>` + S.scan.errors.slice(0, 20).map(e => `<span class="mono">${esc(e.image)}</span>: ${esc(e.error)}`).join("<br>") : "";
+}
+$("q").oninput = renderApps; $("team").onchange = renderApps; $("only").onchange = renderApps;
+$("rescan").onclick = async () => { const r = await (await fetch("api/scan", {method: "POST"})).json(); $("meta").textContent = r.status; setTimeout(load, 5000); };
+$("theme").onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; };
+addEventListener("resize", () => S && S.ready && trend(S.trend));
+load(); setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>
