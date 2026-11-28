@@ -23,7 +23,7 @@ ARG PYTHON_VERSION=3.12
 # (CVE-2026-33634): never take "latest", bump this deliberately.
 FROM python:${PYTHON_VERSION}-slim AS trivy
 # renovate: datasource=github-releases depName=aquasecurity/trivy
-ARG TRIVY_VERSION=0.71.2
+ARG TRIVY_VERSION=0.76.2
 ARG TARGETARCH
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
