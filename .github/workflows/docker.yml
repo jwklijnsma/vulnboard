@@ -50,7 +50,7 @@ jobs:
       - run: pytest -q
       - name: shellcheck the service installer
         run: shellcheck deploy/systemd/install.sh
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - name: Helm chart lints and renders
         run: |
           helm lint deploy/helm/vulnboard
