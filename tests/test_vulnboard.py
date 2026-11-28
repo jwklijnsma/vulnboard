@@ -1,10 +1,6 @@
 import json
-import time
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from vulnboard.app import build
 from vulnboard.collector import Collector
 from vulnboard.config import Config
 from vulnboard.discovery import Workload, _digest_from_image_id
@@ -84,7 +80,7 @@ def test_lifecycle_fix_mttr_and_sla():
 
 def test_failed_scan_does_not_mark_fixed():
     wl = [Workload("ns", "a", "", "img-a", "img-a", "sha256:a")]
-    col, store = _collector({"img-a": [Finding("CVE-1", "p", "1", "2", "HIGH", "base")]}, wl)
+    col, _store = _collector({"img-a": [Finding("CVE-1", "p", "1", "2", "HIGH", "base")]}, wl)
     col.run_once()
     col.scan_fn = lambda image, digest, _c: ScanResult(image, digest, "", "", error="registry 401")
     s = col.run_once()
@@ -93,17 +89,38 @@ def test_failed_scan_does_not_mark_fixed():
     assert s["totals"]["resolved_30d"]["HIGH"] == 0
 
 
-def test_demo_app_endpoints(tmp_path):
-    cfg = Config(source="demo", db_path=str(tmp_path / "db.sqlite"))
-    client = TestClient(build(cfg, start_loop=False))
-    s = client.get("/api/summary").json()
-    assert s["ready"] and s["totals"]["apps"] == 90 and len(s["trend"]) > 30
-    m = client.get("/metrics").text
-    for name in ("vulnboard_app_vulnerabilities", "vulnboard_base_image_upgrade_impact",
-                 "vulnboard_sla_breaches", "vulnboard_mttr_days", "vulnboard_cve_affected_apps"):
-        assert name in m
-    assert 'severity="UNKNOWN"' not in m.split("vulnboard_app_vulnerabilities")[1][:20000]
-    key = s["apps"][0]["key"]
-    d = client.get(f"/api/apps/{key}").json()
-    assert d["findings"]
-    assert client.get("/").status_code == 200
+def test_report_and_fail_on(tmp_path):
+    from vulnboard import report
+    wl = [Workload("ns", "a", "t", "img-a", "img-a", "sha256:a")]
+    col, _ = _collector({"img-a": [Finding("CVE-1", "openssl", "1", "2", "HIGH", "base"),
+                                   Finding("CVE-2", "lib", "1", "", "CRITICAL", "app")]}, wl)
+    s = col.run_once()
+    files = report.write(s, tmp_path)
+    assert (tmp_path / "report.md").read_text().startswith("# vulnboard report")
+    assert json.loads((tmp_path / "report.json").read_text())["totals"]["apps"] == 1
+    assert report.failing(s, "CRITICAL") == 0      # the critical one has no fix
+    assert report.failing(s, "HIGH") == 1
+    assert report.failing(s, "none") == 0
+    assert len(files) == 2
+
+
+def test_cli_scan_demo_and_init(tmp_path, monkeypatch, capsys):
+    from vulnboard.cli import main
+    monkeypatch.chdir(tmp_path)
+    rc = main(["scan", "--demo", "--db", str(tmp_path / "db.sqlite"), "--out", str(tmp_path / "out")])
+    assert rc == 1                                  # the demo has fixable highs
+    assert (tmp_path / "out" / "report.md").exists()
+    assert main(["scan", "--demo", "--db", str(tmp_path / "db.sqlite"), "--out", str(tmp_path / "out"),
+                 "--fail-on", "none"]) == 0
+    assert main(["init"]) == 0 and (tmp_path / ".vulnboard.yml").exists()
+    assert main(["init"]) == 1                      # no overwrite without --force
+
+
+def test_config_env_overrides(monkeypatch):
+    monkeypatch.setenv("VULNBOARD_EXCLUDE_NAMESPACES", "kube-.*, openshift-.*")
+    monkeypatch.setenv("VULNBOARD_SLA_CRITICAL", "3")
+    monkeypatch.setenv("OLLAMA_HOST", "gpu-box:11434")
+    cfg = Config.load("/nonexistent")
+    assert cfg.excluded("openshift-monitoring") and not cfg.excluded("shop")
+    assert cfg.sla_days["CRITICAL"] == 3
+    assert cfg.ollama_host == "http://gpu-box:11434"

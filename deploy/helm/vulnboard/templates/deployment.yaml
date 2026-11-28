@@ -41,7 +41,24 @@ spec:
         - name: vulnboard
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve", "--bind", "0.0.0.0", "--port", "8080"{{ if .Values.demo }}, "--demo"{{ end }}]
           env:
+            - name: VULNBOARD_WEB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | default (include "vulnboard.fullname" .) }}
+                  key: token
+            {{- if .Values.auth.metricsToken }}
+            - name: VULNBOARD_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | default (include "vulnboard.fullname" .) }}
+                  key: token
+            {{- end }}
+            {{- with .Values.ollama.host }}
+            - name: OLLAMA_HOST
+              value: {{ . | quote }}
+            {{- end }}
             - name: VULNBOARD_CONFIG
               value: /etc/vulnboard/config.yaml
             - name: TRIVY_CACHE_DIR

@@ -1,0 +1,68 @@
+# Web UI
+
+`vulnboard serve` (the default command) starts the dashboard, the JSON API and
+`/metrics` on port 8080, and runs a scan cycle every `scan_interval` (6 hours by
+default). **Rescan** in the top bar starts one now.
+
+The top bar shows when the last scan finished, the Trivy version (or server) and
+whether Ollama is reachable, with the model advice uses.
+
+## Overview
+
+[![Overview](../assets/screenshots/overview.png){ loading=lazy }](../assets/screenshots/overview.png)
+
+- **Tiles**: apps and images, base images and distinct CVEs, fixable critical and high
+  findings, SLA breaches and the mean time to fix criticals.
+- **Open findings over time**: one line per severity; hover for the numbers and how
+  many were fixable at that moment.
+- **Remediation, last 30 days**: per severity the SLA, the breaches now, what was fixed
+  and the mean time to remediate, against the SLA.
+- **Where a base image bump pays off most**: the top base images by upgrade impact.
+
+## Base images
+
+[![Base images](../assets/screenshots/bases.png){ loading=lazy }](../assets/screenshots/bases.png)
+
+Every base image with its OS, the number of apps on it, the distinct OS-layer CVEs by
+severity and the **upgrade impact**: the weighted fixable OS-layer CVEs times the
+apps using it. Bump the top row first.
+
+A base image page has the findings with the installed and fixed package versions,
+the apps on it, a **quick plan** and the **advice from Ollama**:
+
+[![A base image with its plan and advice](../assets/screenshots/base.png){ loading=lazy }](../assets/screenshots/base.png)
+
+## Apps
+
+[![Apps](../assets/screenshots/apps.png){ loading=lazy }](../assets/screenshots/apps.png)
+
+Filter on any word (app, namespace, team, base image), on a team, or on apps with SLA
+breaches, criticals or scan errors. Click a column to sort. The bar shows base and app
+layer together; hover for the split.
+
+An app page lists every open finding with its layer, the fixed version, its age (since
+a fix became available) and how far past the SLA it is:
+
+[![An app](../assets/screenshots/app.png){ loading=lazy }](../assets/screenshots/app.png)
+
+## CVEs
+
+[![CVEs](../assets/screenshots/cves.png){ loading=lazy }](../assets/screenshots/cves.png)
+
+The most widespread CVEs, critical first, then by the number of apps they hit. Filter
+on the layer to separate "bump the base image" from "bump the dependency".
+
+## Access
+
+The UI and `/api` need the access token: from `--token`, `VULNBOARD_WEB_TOKEN`, or a
+random one printed at start-up. Open the link with `?token=…` once; it becomes an
+`HttpOnly` cookie and drops out of the address bar. `/metrics` and `/healthz` stay
+open for Prometheus and probes, unless `VULNBOARD_METRICS_TOKEN` is set.
+
+`--no-auth` is only accepted on `127.0.0.1`. Like helmreview, the server is standard
+library only, loads nothing from a CDN, sends a strict Content-Security-Policy and
+refuses cross-site POSTs.
+
+Light and dark follow your system setting:
+
+[![Dark mode](../assets/screenshots/dark.png){ loading=lazy }](../assets/screenshots/dark.png)
