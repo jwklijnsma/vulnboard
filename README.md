@@ -1,120 +1,119 @@
 # vulnboard
 
-Vulnerability metrics for **every app in your cluster**, grouped by **base image**.
+[![Docker](https://github.com/jwklijnsma/vulnboard/actions/workflows/docker.yml/badge.svg)](https://github.com/jwklijnsma/vulnboard/actions/workflows/docker.yml)
+[![Docs](https://github.com/jwklijnsma/vulnboard/actions/workflows/docs.yml/badge.svg)](https://jwklijnsma.github.io/vulnboard/)
 
-vulnboard finds every image running in Kubernetes/OpenShift, scans each unique digest once with
-[Trivy](https://trivy.dev) and splits the findings in two:
+Vulnerability metrics for **every app in your cluster**, grouped by **base image**, all
+running on your own hardware:
 
-- **base layer** (OS packages): fixed by bumping the base image. One bump can clear the same CVE in dozens of apps.
-- **app layer** (language dependencies): fixed by the team that owns the app.
+1. **Trivy** scans every image that runs in Kubernetes or OpenShift, once per unique
+   digest, and vulnboard splits the findings into the **base layer** (OS packages, fixed
+   by one base image bump for every app on it) and the **app layer** (dependencies,
+   fixed by the team that owns the app).
+2. **The history** of every finding: first seen, fix available, fixed. From that come
+   SLA breaches, mean time to remediate and a trend, as a dashboard and as
+   **Prometheus metrics** with a Grafana dashboard and alert rules.
+3. **A local Ollama model** turns the scan data of a base image or an app into a
+   remediation plan: which base to move to, the steps, a Dockerfile change. It only
+   gets the scan facts and is told not to invent CVEs or versions.
 
-It records when each finding first appeared, when a fix became available and when it went away. From that
-it reports SLA breaches and mean time to remediate, exposes all of it as Prometheus metrics, and serves a web dashboard.
+No data leaves your network.
 
-```
- pods (all namespaces) ──► unique digests ──► trivy (standalone or server) ──► sqlite (lifecycle + trend)
-                                                                                   │
-                                     web UI  /  JSON API  /  /metrics ◄──────────────┘  ──► Prometheus ─► Grafana + alerts
-```
+📖 **Documentation: <https://jwklijnsma.github.io/vulnboard/>**
+
+![The vulnboard overview](docs/assets/screenshots/overview.png)
+
+## Features
+
+- **Upgrade impact** per base image: weighted fixable OS-layer CVEs × apps on it, so you
+  know which bump clears the most risk.
+- **SLA and MTTR** per severity, counted from when a fix became available; a failed scan
+  never counts as a fix, a deleted app never counts as a fix.
+- **Web UI** (`vulnboard serve`): overview, base images, apps, CVEs, a quick plan and
+  Ollama advice per base image and app. Works air-gapped.
+- **Prometheus** `/metrics`, a **Grafana** dashboard and **alerts** (SLA breach,
+  widespread fixable critical, stale scans) in the Helm chart.
+- **Helm chart** for Kubernetes and OpenShift (`restricted-v2`, read-only pod access),
+  a **container** with a pinned, checksum-verified Trivy, and a **Podman Quadlet**
+  service with one command (`deploy/systemd/install.sh`).
+- **`vulnboard scan`** for CI: Markdown and JSON reports and an exit code.
+
+<details>
+<summary>More screenshots</summary>
+
+| | |
+|---|---|
+| ![A base image with its plan and the advice from Ollama](docs/assets/screenshots/base.png) | ![An app with its findings and SLA](docs/assets/screenshots/app.png) |
+| A base image: findings, quick plan, advice from a local model | An app: base and app layer, fixed versions, SLA |
+| ![Base images by upgrade impact](docs/assets/screenshots/bases.png) | ![Dark mode](docs/assets/screenshots/dark.png) |
+| Base images ranked by upgrade impact | Dark mode |
+
+</details>
 
 ## Quick start
 
 ```bash
-pip install -e .
-VULNBOARD_DEMO=1 VULNBOARD_DB=/tmp/vb.db vulnboard      # 90 fake apps, no cluster or trivy needed
-open http://localhost:8080
+git clone https://github.com/jwklijnsma/vulnboard.git && cd vulnboard
+pip install .                     # Python 3.10+
+vulnboard serve --demo --open     # 90 synthetic apps: no cluster, no Trivy needed
+
+vulnboard doctor                  # checks Trivy, your kube context and Ollama
+vulnboard serve --exclude 'kube-.*,openshift-.*' --open
 ```
 
-Against a real cluster (uses your kubeconfig, needs `trivy` on PATH):
-
-```bash
-VULNBOARD_DB=/tmp/vb.db VULNBOARD_EXCLUDE_NAMESPACES='kube-.*,openshift-.*' vulnboard
-```
-
-## Deploy (Helm / OpenShift)
+In the cluster, with metrics and alerts:
 
 ```bash
 helm upgrade --install vulnboard deploy/helm/vulnboard -n vulnboard --create-namespace \
-  --set route.enabled=true \
-  --set scan.registryAuthSecret=vulnboard-pull      # dockerconfigjson secret for private registries
+  --set route.enabled=true --set ollama.host=http://gpu-box:11434
 ```
 
-The chart creates a read-only ClusterRole (`pods: get, list`), a PVC for history and the Trivy DB,
-a ServiceMonitor, a PrometheusRule and a Grafana dashboard ConfigMap (`grafana_dashboard: "1"`).
-It runs as an arbitrary non-root UID with a read-only root filesystem, so it works under OpenShift's `restricted-v2` SCC.
+As a service on a host next to the cluster: `deploy/systemd/install.sh --kubeconfig ~/.kube/config`.
 
-With many apps, run Trivy in **server mode** (for example via the Trivy Helm chart) and set `scan.trivyServer`.
-The vulnerability DB is then downloaded once and the scanning moves out of this pod. For air-gapped clusters, mirror the DB and pass
-`scan.extraArgs: ["--db-repository", "registry.local/aquasec/trivy-db:2"]`.
+## Commands
 
-> Trivy supply-chain note: v0.69.4 (and Docker Hub images 0.69.5/0.69.6) were compromised in March 2026
-> (CVE-2026-33634). The Dockerfile pins `TRIVY_VERSION` and verifies the release checksum. Bump it deliberately.
+| Command | |
+|---|---|
+| `vulnboard [serve]` | Web UI, API and `/metrics` on port 8080; scans on a timer (default command) |
+| `vulnboard scan` | One scan cycle, reports in `.vulnboard/`, exit code for CI |
+| `vulnboard advise --base alpine:3.19` | Remediation advice from a local Ollama model (`--app ns/app`, `--top N`) |
+| `vulnboard doctor` | Check Trivy, cluster access and Ollama |
+| `vulnboard init` | Write a sample `.vulnboard.yml` |
 
-## How base images are detected
-
-In order of precedence:
-1. `baseOverrides` regex rules in values (`match` on the image ref → `base`)
-2. OCI label `org.opencontainers.image.base.name` (set it in your Dockerfile templates, see below)
-3. Red Hat UBI labels (`com.redhat.component` + `version`)
-4. OS family and version from Trivy (`alpine:3.19`, `debian:12`, `redhat:9.4`)
-
-For the most precise grouping, set the label in your shared Dockerfile templates:
-`LABEL org.opencontainers.image.base.name="registry.access.redhat.com/ubi9/ubi-minimal:9.4"`.
+`vulnboard scan` exits `1` when a **fixable** finding is at or above `--fail-on`
+(default `high`), `2` on a tool error.
 
 ## Metrics
 
-| Metric | Labels | Meaning |
-|---|---|---|
-| `vulnboard_open_findings` | severity, fixable | open findings (app × CVE × package) |
-| `vulnboard_sla_breaches` | severity | fixable findings older than the SLA |
-| `vulnboard_mttr_days` | severity | mean time to remediate over the last 30 days, counted from when a fix became available |
-| `vulnboard_resolved_findings_30d` | severity | findings fixed in the last 30 days |
-| `vulnboard_app_vulnerabilities` | namespace, app, team, severity, layer | per-app open findings, base vs app layer |
-| `vulnboard_app_fixable_vulnerabilities` | namespace, app, team, severity | per-app fixable findings |
-| `vulnboard_app_sla_breaches` | namespace, app, team, severity | per-app SLA breaches |
-| `vulnboard_app_oldest_fixable_age_days` | namespace, app, team, severity | age of the oldest fixable finding |
-| `vulnboard_app_risk_score` | namespace, app, team | weighted score (crit 10, high 5, med 2, low 0.5; unfixable ×0.3) |
-| `vulnboard_app_base_image_info` | namespace, app, team, base_image | app → base image mapping |
-| `vulnboard_app_scan_error` | namespace, app, team | an image of this app failed to scan |
-| `vulnboard_base_image_cves` | base_image, severity, fixable | distinct CVEs in the base (OS) layer |
-| `vulnboard_base_image_apps` | base_image | apps built on this base |
-| `vulnboard_base_image_upgrade_impact` | base_image | weighted fixable base CVEs × apps: where a bump pays off most |
-| `vulnboard_cve_affected_apps` | cve, severity, layer, fixable | apps affected by each top critical/high CVE (bounded by `top_cves`) |
-| `vulnboard_apps`, `_images`, `_base_images`, `_unique_cves` | | inventory |
-| `vulnboard_last_scan_timestamp_seconds`, `_scan_duration_seconds`, `_scan_errors`, `_ready` | | scanner health |
+A selection; the full list is in the [docs](https://jwklijnsma.github.io/vulnboard/reference/metrics/).
 
-Example queries:
+| Metric | Labels |
+|---|---|
+| `vulnboard_open_findings` | severity, fixable |
+| `vulnboard_sla_breaches`, `vulnboard_mttr_days` | severity |
+| `vulnboard_app_vulnerabilities` | namespace, app, team, severity, layer |
+| `vulnboard_app_sla_breaches`, `vulnboard_app_risk_score` | namespace, app, team (, severity) |
+| `vulnboard_base_image_cves`, `vulnboard_base_image_upgrade_impact` | base_image (, severity, fixable) |
+| `vulnboard_cve_affected_apps` | cve, severity, layer, fixable |
 
-```promql
-# teams with the most critical SLA breaches
-sort_desc(sum by (team) (vulnboard_app_sla_breaches{severity="CRITICAL"}))
-# share of open crit/high that a base-image bump would fix
-sum(vulnboard_app_vulnerabilities{layer="base",severity=~"CRITICAL|HIGH"}) / sum(vulnboard_app_vulnerabilities{severity=~"CRITICAL|HIGH"})
+> **Trivy supply chain**: Trivy 0.69.4 and the Docker Hub images 0.69.5/0.69.6 were
+> compromised in March 2026 (CVE-2026-33634). The image pins `TRIVY_VERSION`, verifies
+> the release checksum, and Renovate skips those versions.
+
+## Development
+
+```bash
+make install     # editable install with pytest
+make test        # Python tests (mock Ollama, fake scans; no GPU, cluster or Trivy)
+make demo        # the UI with demo data on :8080
+make web-dev     # UI with hot reload (in a second terminal)
+make web         # build the UI into src/vulnboard/web/static (commit the result)
+make release     # start a release on GitHub
 ```
 
-Alerts shipped in the chart: `VulnboardCriticalSLABreach`, `VulnboardWidespreadFixableCritical`,
-`VulnboardBaseImageUpgradeNeeded`, `VulnboardScanStale`, `VulnboardScanErrors`, `VulnboardDown`.
+See [Contributing](https://jwklijnsma.github.io/vulnboard/development/contributing/) and
+[Releasing](https://jwklijnsma.github.io/vulnboard/development/releasing/).
 
-## API
+## License
 
-- `GET /api/summary`: everything the dashboard shows
-- `GET /api/apps/{namespace}/{app}`: open findings for one app
-- `POST /api/scan`: start a scan cycle now
-- `GET /metrics`, `/healthz`, `/readyz`
-
-## Configuration
-
-Environment variables (or a YAML file via `VULNBOARD_CONFIG`; the Helm chart writes one):
-`VULNBOARD_SOURCE` (kubernetes|static|demo), `VULNBOARD_NAMESPACES`, `VULNBOARD_EXCLUDE_NAMESPACES` (regex, comma-separated),
-`VULNBOARD_APP_LABEL`, `VULNBOARD_TEAM_LABEL`, `VULNBOARD_TRIVY_SERVER`, `VULNBOARD_SCAN_INTERVAL`, `VULNBOARD_RESCAN_AFTER`,
-`VULNBOARD_CONCURRENCY`, `VULNBOARD_IGNORE_UNFIXED`, `VULNBOARD_SLA_CRITICAL|HIGH|MEDIUM|LOW`, `VULNBOARD_DB`, `VULNBOARD_PORT`.
-
-`source: static` scans a fixed list (`static_images: [{app, namespace, team, image}]`), which is useful for
-registry-only images that don't run in a cluster.
-
-## Behaviour worth knowing
-
-- Unique digests are scanned once, even when 20 pods run the same image. An unchanged digest is rescanned after `rescanAfter`, so newly published CVEs show up.
-- If an image fails to scan, its previous findings stay open. A registry 401 never counts as a fix.
-- Apps that disappear from the cluster are closed as `gone` and are left out of MTTR.
-- The SLA clock starts when a fix becomes available, not when the CVE first appears.
+MIT

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "prHourlyLimit": 4,
+  "prConcurrentLimit": 10,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions pinned in Dockerfile ARGs with a '# renovate:' comment above them",
+      "managerFilePatterns": [
+        "/(^|/)(Dockerfile|Containerfile)$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?\\s+ARG \\w+_VERSION=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "aquasecurity/trivy tags are vX.Y.Z; the Dockerfile ARG has no v. Never 0.69.4-0.69.6 (CVE-2026-33634).",
+      "matchDepNames": [
+        "aquasecurity/trivy"
+      ],
+      "extractVersion": "^v(?<version>.+)$",
+      "allowedVersions": "!/^0\\.69\\.[4-6]$/"
+    },
+    {
+      "description": "The web UI's npm packages: one PR for all minor and patch bumps",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "web UI dependencies"
+    },
+    {
+      "description": "GitHub Actions: one PR for all minor and patch bumps",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "The docs site (requirements-docs.txt)",
+      "matchFileNames": [
+        "requirements-docs.txt"
+      ],
+      "commitMessageTopic": "docs dependency {{depName}}"
+    },
+    {
+      "description": "Helm chart appVersion follows releases; no separate updates",
+      "matchFileNames": [
+        "deploy/helm/**"
+      ],
+      "enabled": false
+    }
+  ]
+}

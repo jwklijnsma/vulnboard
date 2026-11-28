@@ -7,6 +7,19 @@ imagePullSecrets: []
 # demo: true runs with synthetic data (90 fake apps), no cluster access or Trivy needed
 demo: false
 
+# Access token for the web UI and /api (Prometheus /metrics stays open).
+# Empty existingSecret: the chart creates a secret with a random token once and keeps it.
+# Read it: kubectl get secret <release>-vulnboard -o jsonpath='{.data.token}' | base64 -d
+auth:
+  existingSecret: ""      # a secret with key "token"
+  metricsToken: false     # true: /metrics also wants the token (set bearerTokenSecret on the ServiceMonitor yourself)
+
+# Remediation advice from a local Ollama model (optional; everything else works without it)
+ollama:
+  host: ""                # e.g. http://ollama.ai.svc:11434 or http://gpu-box.example:11434
+  model: qwen2.5-coder:14b
+  language: en            # en | nl
+
 discovery:
   namespaces: []                       # empty = all namespaces
   excludeNamespaces: ["kube-.*", "openshift-.*", "default"]
