@@ -1,0 +1,111 @@
+{{- if .Values.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels: {{- include "vulnboard.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels: {{- include "vulnboard.labels" . | nindent 4 }}
+spec:
+  replicas: 1          # single writer to the sqlite DB
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "vulnboard.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "vulnboard.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "vulnboard.fullname" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: vulnboard
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: VULNBOARD_CONFIG
+              value: /etc/vulnboard/config.yaml
+            - name: TRIVY_CACHE_DIR
+              value: /data/trivy-cache
+            - name: HOME
+              value: /data
+            {{- if .Values.scan.registryAuthSecret }}
+            - name: DOCKER_CONFIG
+              value: /etc/docker-auth
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/vulnboard}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.scan.registryAuthSecret }}
+            - {name: docker-auth, mountPath: /etc/docker-auth, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: {{ include "vulnboard.fullname" . }}}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim: {claimName: {{ include "vulnboard.fullname" . }}}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.scan.registryAuthSecret }}
+        - name: docker-auth
+          secret:
+            secretName: {{ .Values.scan.registryAuthSecret }}
+            items: [{key: .dockerconfigjson, path: config.json}]
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels: {{- include "vulnboard.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "vulnboard.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels: {{- include "vulnboard.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    source: {{ if .Values.demo }}demo{{ else }}kubernetes{{ end }}
+    namespaces: {{ .Values.discovery.namespaces | toJson }}
+    exclude_namespaces: {{ .Values.discovery.excludeNamespaces | toJson }}
+    app_label: {{ .Values.discovery.appLabel | quote }}
+    team_label: {{ .Values.discovery.teamLabel | quote }}
+    scan_interval: {{ .Values.scan.interval | int }}
+    rescan_after: {{ .Values.scan.rescanAfter | int }}
+    concurrency: {{ .Values.scan.concurrency | int }}
+    ignore_unfixed: {{ .Values.scan.ignoreUnfixed }}
+    severities: {{ .Values.scan.severities | toJson }}
+    trivy_server: {{ .Values.scan.trivyServer | quote }}
+    trivy_extra_args: {{ .Values.scan.extraArgs | toJson }}
+    base_overrides: {{ .Values.baseOverrides | toJson }}
+    sla_days: {{ .Values.sla | toJson }}
+    db_path: /data/vulnboard.db

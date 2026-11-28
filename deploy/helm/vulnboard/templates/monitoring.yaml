@@ -1,0 +1,81 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels:
+    {{- include "vulnboard.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels: {{- include "vulnboard.selector" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      scrapeTimeout: 30s
+{{- end }}
+{{- if .Values.prometheusRule.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "vulnboard.fullname" . }}
+  labels:
+    {{- include "vulnboard.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  groups:
+    - name: vulnboard
+      rules:
+        - alert: VulnboardCriticalSLABreach
+          expr: sum by (namespace, app, team) (vulnboard_app_sla_breaches{severity="CRITICAL"}) > 0
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "{{`{{ $labels.namespace }}/{{ $labels.app }}`}} has {{`{{ $value }}`}} fixable critical CVEs past the {{ .Values.sla.CRITICAL }}-day SLA"
+        - alert: VulnboardWidespreadFixableCritical
+          expr: vulnboard_cve_affected_apps{severity="CRITICAL", fixable="true"} >= {{ .Values.prometheusRule.widespreadCriticalApps }}
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{`{{ $labels.cve }}`}} ({{`{{ $labels.layer }}`}} layer) is fixable and affects {{`{{ $value }}`}} apps"
+            description: "Base layer: bump the base image. App layer: bump the dependency."
+        - alert: VulnboardBaseImageUpgradeNeeded
+          expr: sum by (base_image) (vulnboard_base_image_cves{severity="CRITICAL", fixable="true"}) > 0 and on (base_image) vulnboard_base_image_apps >= 3
+          for: 24h
+          labels: {severity: info}
+          annotations:
+            summary: "Base image {{`{{ $labels.base_image }}`}} has fixable critical CVEs and is used by 3+ apps"
+        - alert: VulnboardScanStale
+          expr: time() - vulnboard_last_scan_timestamp_seconds > {{ mul .Values.scan.interval 3 }}
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "vulnboard has not completed a scan cycle in {{`{{ $value | humanizeDuration }}`}}"
+        - alert: VulnboardScanErrors
+          expr: vulnboard_scan_errors > 0
+          for: {{ printf "%ds" (int .Values.scan.interval) }}
+          labels: {severity: info}
+          annotations:
+            summary: "{{`{{ $value }}`}} images failed to scan (check registry auth / trivy DB)"
+        - alert: VulnboardDown
+          expr: absent(vulnboard_ready == 1)
+          for: 2h
+          labels: {severity: warning}
+          annotations:
+            summary: "vulnboard has no completed scan or is not being scraped"
+{{- end }}
+{{- if .Values.grafanaDashboard.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vulnboard.fullname" . }}-dashboard
+  labels:
+    {{- include "vulnboard.labels" . | nindent 4 }}
+    {{- with .Values.grafanaDashboard.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+data:
+  vulnboard.json: |-
+{{ .Files.Get "dashboards/vulnboard.json" | indent 4 }}
+{{- end }}
