@@ -20,3 +20,5 @@ data:
     base_overrides: {{ .Values.baseOverrides | toJson }}
     sla_days: {{ .Values.sla | toJson }}
     db_path: /data/vulnboard.db
+    model: {{ .Values.ollama.model | quote }}
+    language: {{ .Values.ollama.language | quote }}
