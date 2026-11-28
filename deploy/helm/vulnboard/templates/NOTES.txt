@@ -1,0 +1,19 @@
+vulnboard {{ .Chart.AppVersion }} is starting{{ if .Values.demo }} with demo data{{ end }}.
+
+Access token:
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.auth.existingSecret | default (include "vulnboard.fullname" .) }} -o jsonpath='{.data.token}' | base64 -d
+
+{{- if .Values.route.enabled }}
+Open:  https://<route-host>/?token=<token>
+  kubectl -n {{ .Release.Namespace }} get route {{ include "vulnboard.fullname" . }} -o jsonpath='{.spec.host}'
+{{- else if .Values.ingress.enabled }}
+Open:  https://{{ .Values.ingress.host }}/?token=<token>
+{{- else }}
+Open:  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "vulnboard.fullname" . }} 8080
+       http://localhost:8080/?token=<token>
+{{- end }}
+
+Prometheus metrics: http://{{ include "vulnboard.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/metrics
+{{- if not .Values.ollama.host }}
+Advice from Ollama is off until you set ollama.host.
+{{- end }}

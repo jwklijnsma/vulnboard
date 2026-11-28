@@ -1,0 +1,60 @@
+# vulnboard as a rootful Podman Quadlet (system service, started at boot).
+# Easiest: `sudo ./install.sh --kubeconfig /path/to/kubeconfig` in this folder does all the steps below.
+# For the rootless variant (your own user) use vulnboard.container.
+#
+#   openssl rand -hex 24 | tr -d '\n' | sudo podman secret create vulnboard-token -
+#   sudo mkdir -p /etc/vulnboard
+#   sudo install -m 600 -o 1000 -g 0 kubeconfig /etc/vulnboard/kubeconfig   # readable by the container user
+#   sudo install -m 600 vulnboard.env.example /etc/vulnboard/vulnboard.env
+#   sudo cp vulnboard-rootful.container /etc/containers/systemd/vulnboard.container
+#   sudo systemctl daemon-reload && sudo systemctl start vulnboard
+#   sudo systemctl enable --now podman-auto-update.timer    # daily image updates
+#
+# Logs: journalctl -u vulnboard -f
+# Token: sudo podman secret inspect --showsecret --format '{{.SecretData}}' vulnboard-token
+
+[Unit]
+Description=vulnboard: vulnerability metrics per app and base image (Trivy, Prometheus, Ollama)
+Documentation=https://jwklijnsma.github.io/vulnboard/
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=vulnboard
+Image=ghcr.io/jwklijnsma/vulnboard:latest
+AutoUpdate=registry
+Exec=serve --bind 0.0.0.0 --port 8080
+
+# Only on this machine; for the network use a TLS proxy (Traefik, Caddy) in front or install.sh --lan.
+PublishPort=127.0.0.1:8080:8080
+
+# History (SQLite) and the Trivy DB survive restarts and updates.
+Volume=vulnboard-data:/home/vulnboard/.cache:U
+# The cluster to watch. A service account with get/list on pods is enough.
+Volume=/etc/vulnboard/kubeconfig:/home/vulnboard/.kube/config:ro,z
+
+User=1000
+Group=0
+
+Secret=vulnboard-token,type=env,target=VULNBOARD_WEB_TOKEN
+# Settings (namespaces, Trivy server, model, ...). The file must exist; an unchanged copy of the example is fine.
+EnvironmentFile=/etc/vulnboard/vulnboard.env
+# Ollama on this host (it must listen on more than 127.0.0.1); change for another machine.
+Environment=OLLAMA_HOST=http://host.containers.internal:11434
+
+NoNewPrivileges=true
+DropCapability=all
+
+HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"
+HealthInterval=30s
+HealthStartPeriod=20s
+StopSignal=SIGINT
+StopTimeout=30
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target

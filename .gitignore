@@ -1,6 +1,15 @@
 __pycache__/
-*.pyc
-.pytest_cache/
 *.egg-info/
-*.db
+.pytest_cache/
 .venv/
+build/
+dist/
+.vulnboard/
+*.db
+
+# web UI (React); the built bundle in src/vulnboard/web/static/ IS committed
+web/node_modules/
+
+# docs site (zensical build)
+/site/
+.cache/
