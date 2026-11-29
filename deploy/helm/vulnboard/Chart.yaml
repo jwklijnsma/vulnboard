@@ -2,6 +2,6 @@ apiVersion: v2
 name: vulnboard
 description: Vulnerability metrics for every app in the cluster, grouped by base image (Trivy + Prometheus)
 type: application
-version: 0.1.1
-appVersion: "0.1.1"
+version: 0.1.2
+appVersion: "0.1.2"
 keywords: [trivy, vulnerabilities, cve, prometheus, openshift]
