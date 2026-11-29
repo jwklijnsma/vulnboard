@@ -36,3 +36,24 @@ variables, and command-line flags. The config file is the first that exists of
 
 Only for `serve`: `VULNBOARD_WEB_TOKEN` (access token), `VULNBOARD_METRICS_TOKEN`
 (Bearer token for `/metrics`), `VULNBOARD_BIND`, `VULNBOARD_PORT`.
+
+## Behind an OpenAI-compatible gateway (LiteLLM)
+
+Point `ollama_host` at a URL that **ends in `/v1`** and vulnboard speaks the OpenAI API instead of
+Ollama's own: `/v1/models` and a streamed `/v1/chat/completions`
+with `response_format: json_schema`. That is
+how it runs behind [LiteLLM](https://docs.litellm.ai/) in front of one or more Ollama servers,
+with a key per app, failover between servers and usage per key.
+
+```bash
+OLLAMA_HOST=https://aigw.example.org/v1
+VULNBOARD_API_KEY=sk-...          # the gateway key for this app (Bearer token)
+```
+
+- Model names are the gateway's model names; with LiteLLM in front of Ollama use the Ollama tags
+  (`qwen3-coder:30b`) as `model_name`, with the `ollama_chat/` provider.
+- `num_ctx` and `keep_alive` are sent along; LiteLLM's `ollama_chat` provider hands them to Ollama.
+- What only Ollama itself can tell (loaded models, VRAM share) is not available through a gateway.
+- Without `/v1` nothing changes: vulnboard talks to Ollama directly, and `api_key` stays an optional
+  Bearer token for an auth proxy.
+
