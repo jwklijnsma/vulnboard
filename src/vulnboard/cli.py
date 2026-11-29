@@ -226,7 +226,7 @@ def cmd_doctor(args) -> int:
         except Exception as exc:  # noqa: BLE001
             line(False, f"cluster access: {str(exc).splitlines()[0][:200]}")
             ok = False
-    client = OllamaClient(cfg.ollama_host, cfg.model)
+    client = OllamaClient(cfg.ollama_host, cfg.model, api_key=cfg.api_key)
     try:
         v = client.version()
         has = client.has_model()
