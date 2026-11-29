@@ -58,6 +58,9 @@ class Config:
     fail_on: str = "HIGH"                      # `vulnboard scan` exit code 1 at/above this (fixable only)
     # local Ollama advisor
     ollama_host: str = "http://127.0.0.1:11434"
+    # Bearer token: key of an OpenAI-compatible gateway (ollama_host ending in /v1, e.g.
+    # LiteLLM) or of an auth proxy in front of Ollama. Env: VULNBOARD_API_KEY.
+    api_key: str = ""
     model: str = DEFAULT_MODEL
     num_ctx: int = 16384
     ollama_timeout: int = 600
@@ -96,6 +99,7 @@ class Config:
             "VULNBOARD_TEAM_LABEL": "team_label", "VULNBOARD_TRIVY_BIN": "trivy_bin",
             "VULNBOARD_TRIVY_SERVER": "trivy_server", "VULNBOARD_DB": "db_path",
             "VULNBOARD_MODEL": "model", "VULNBOARD_LANGUAGE": "language", "OLLAMA_HOST": "ollama_host",
+            "VULNBOARD_API_KEY": "api_key",
         }
         for var, attr in simple.items():
             if env.get(var):

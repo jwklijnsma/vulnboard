@@ -165,7 +165,8 @@ class Advisor:
         threading.Thread(target=self._worker, daemon=True, name="advisor").start()
 
     def client(self, model: str | None = None) -> OllamaClient:
-        return OllamaClient(self.cfg.ollama_host, model or self.cfg.model, timeout=self.cfg.ollama_timeout,
+        return OllamaClient(self.cfg.ollama_host, model or self.cfg.model, api_key=self.cfg.api_key,
+                            timeout=self.cfg.ollama_timeout,
                             num_ctx=self.cfg.num_ctx, num_predict=2048)
 
     def submit(self, kind: str, target: str, model: str | None = None) -> str:
