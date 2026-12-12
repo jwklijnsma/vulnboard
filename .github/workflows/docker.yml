@@ -132,6 +132,9 @@ jobs:
       - name: Smoke test - web UI and metrics
         run: |
           set -euo pipefail
+          # The runner is shared and keeps stopped containers: a name left by an earlier run
+          # makes `docker run --name` fail ("Conflict ... already in use").
+          docker rm -f vulnboard >/dev/null 2>&1 || true
           docker run -d --name vulnboard -p 127.0.0.1:8080:8080 \
             --user "$(id -u):$(id -g)" \
             --health-interval=2s --health-start-period=2s \
@@ -156,6 +159,10 @@ jobs:
       - name: Container logs
         if: always()
         run: docker logs vulnboard 2>&1 || true
+
+      - name: Remove the smoke-test container
+        if: always()
+        run: docker rm -f vulnboard >/dev/null 2>&1 || true
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request' && !inputs.dry_run
