@@ -11,6 +11,18 @@ import { parseRoute, type Route } from "./util";
 function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
+  // null until the server has said whether single sign-on is on: with SSO the token form is not shown
+  const [sso, setSso] = useState<boolean | null>(null);
+  const [ssoUrl, setSsoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/login-info", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        setSso(!!(d && d.sso));
+        setSsoUrl(d && typeof d.sso_url === "string" ? d.sso_url : null);
+      })
+      .catch(() => setSso(false));
+  }, []);
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
@@ -23,10 +35,15 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <form className="login" onSubmit={submit}>
       <div className="brand"><img src="/favicon.svg" alt="" width={22} /> vulnboard</div>
-      <p className="muted">Paste the access token (printed at start-up, or in the vulnboard secret).</p>
-      <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Access token" />
-      {err && <p className="errors">{err}</p>}
-      <button className="btn primary" type="submit">Sign in</button>
+      {sso === false && (
+        <>
+          <p className="muted">Paste the access token (printed at start-up, or in the vulnboard secret).</p>
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Access token" />
+          {err && <p className="errors">{err}</p>}
+          <button className="btn primary" type="submit">Sign in</button>
+        </>
+      )}
+      {sso && ssoUrl && <a className="btn primary" href={ssoUrl}>Sign in with single sign-on</a>}
     </form>
   );
 }

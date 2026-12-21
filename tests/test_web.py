@@ -115,3 +115,61 @@ def test_metrics_render_escapes_labels():
             self.cfg = Config()
             self.summary = {"ready": False}
     assert "vulnboard_ready 0" in render(C())
+
+
+# ---------- token IP allowlist and token login off with SSO ----------
+class _SsoStub:
+    """Just enough of the OIDC client for the handler: nobody is signed in through it."""
+    cookie = "sso_session"
+    issuer = "https://sso.example.test/"
+
+    def user(self, sid):
+        return None
+
+    def session(self, sid):
+        return None
+
+
+def test_token_ip_allowlist(server, monkeypatch):
+    base = server[0]
+    monkeypatch.delenv("VULNBOARD_API_ALLOWED_IPS", raising=False)
+    assert call(base, "/api/summary")[0] == 200  # off by default
+    monkeypatch.setenv("VULNBOARD_API_ALLOWED_IPS", "203.0.113.0/24")  # the test client is 127.0.0.1
+    assert call(base, "/api/summary")[0] == 401
+    monkeypatch.setenv("VULNBOARD_API_ALLOWED_IPS", "10.0.0.0/8, 127.0.0.1")
+    assert call(base, "/api/summary")[0] == 200
+    monkeypatch.setenv("VULNBOARD_API_ALLOWED_IPS", "not-an-ip")  # only bad entries: nobody
+    assert call(base, "/api/summary")[0] == 401
+    monkeypatch.setenv("VULNBOARD_API_ALLOWED_IPS", "203.0.113.0/24")
+    assert call(base, "/api/login", "POST", {"token": TOKEN}, token=None)[0] == 403
+
+
+def test_token_allowlist_proxy_header(server, monkeypatch):
+    base = server[0]
+    monkeypatch.setenv("VULNBOARD_API_ALLOWED_IPS", "198.51.100.7")
+    monkeypatch.setenv("VULNBOARD_TRUST_PROXY", "1")
+
+    def get(xff):
+        req = urllib.request.Request(base + "/api/summary", headers={"Authorization": f"Bearer {TOKEN}",
+                                                                    "X-Forwarded-For": xff})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert get("1.2.3.4, 198.51.100.7") == 200  # last entry = added by the proxy
+    assert get("198.51.100.7, 1.2.3.4") == 401  # forged first entry
+    monkeypatch.delenv("VULNBOARD_TRUST_PROXY")
+    assert get("1.2.3.4, 198.51.100.7") == 401  # header ignored without the option
+
+
+def test_web_token_login_is_off_with_sso(server):
+    base, _, app = server
+    assert call(base, "/api/login-info", token=None)[1]["sso"] is False
+    app.oidc = _SsoStub()
+    try:
+        assert call(base, "/api/login-info", token=None)[1] == {"sso": True, "sso_url": "/auth/login"}
+        assert call(base, "/api/login", "POST", {"token": TOKEN}, token=None)[0] == 403
+        assert call(base, "/api/summary", token=TOKEN)[0] == 200  # Bearer for scripts still works
+    finally:
+        del app.oidc
